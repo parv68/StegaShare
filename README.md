@@ -177,26 +177,34 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## 🖥️ Desktop Build (Tauri)
 
-The desktop app uses the native Rust `stega-core` directly — no WASM required.
+The desktop app uses the native Rust `stega-core` directly for maximum performance.
 
 ```bash
 # Install Tauri CLI
 cargo install tauri-cli
 
 # Run in development mode
-cargo tauri dev
+npm run tauri:dev
 
 # Build a distributable binary
-cargo tauri build
+npm run tauri:build
 ```
 
 Supported targets: **Windows**, **macOS**, **Linux**.
 
 ---
 
-## 📱 Mobile (Phase 5 — Coming Soon)
+## 📱 Mobile (Android & iOS)
 
-Tauri v2 supports iOS and Android. Mobile targets will be configured in a future release.
+Tauri v2 enables full mobile support using the same Rust core.
+
+```bash
+# Run on Android Emulator/Device
+npm run tauri:android
+
+# Run on iOS Simulator/Device
+npm run tauri:ios
+```
 
 ---
 

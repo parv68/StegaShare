@@ -3,22 +3,15 @@
 /**
  * StegaShare — Embed Page
  *
- * Guided 3-step workflow for hiding an encrypted document inside a carrier image.
- *
- * Step 1 → Upload cover image + secret document (shows live capacity analysis)
- * Step 2 → Define an encryption password (strength meter via zxcvbn)
- * Step 3 → Trigger the Rust/WASM pipeline and download the stego-image
- *
- * Platform detection is handled transparently by `usePlatform`:
- *  - Browser  → WebAssembly (stega-core-wasm)
- *  - Desktop  → Tauri IPC   (stega-core via src-tauri)
+ * Guided 3-step workflow for hiding one or more encrypted documents inside a carrier image.
+ * Multiple files are bundled into a ZIP archive before encryption and embedding.
  *
  * @author  StegaShare Contributors
  * @license MIT
  */
 
 import React, { useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useStegaStore } from '@/store/stegaStore';
 import { useStega } from '@/hooks/useStega';
 import { FileDropzone } from '@/components/FileDropzone';
@@ -32,55 +25,47 @@ import {
 } from '@/components/ui/card';
 import {
   Shield, FileUp, Sparkles, ChevronLeft, Info,
-  Lock, CheckCircle, Layers,
+  Lock, CheckCircle, Layers, X, FileText, Plus,
+  AlertTriangle,
 } from 'lucide-react';
 import Link from 'next/link';
-
-// ─── Step labels for the progress indicator ────────────────────────────────
+import { formatBytes } from '@/lib/utils';
 
 const STEPS = [
-  { id: 'files',    label: 'Files',      icon: <FileUp size={14} /> },
-  { id: 'security', label: 'Security',   icon: <Lock size={14} /> },
-  { id: 'embed',    label: 'Embed',      icon: <Layers size={14} /> },
+  { id: 'files',    label: 'Files',    icon: <FileUp size={14} /> },
+  { id: 'security', label: 'Security', icon: <Lock size={14} /> },
+  { id: 'embed',    label: 'Embed',    icon: <Layers size={14} /> },
 ];
-
-// ─── Component ────────────────────────────────────────────────────────────────
 
 export default function EmbedPage() {
   const store = useStegaStore();
   const { handleEmbed, checkCapacity } = useStega();
 
-  // Reset all form state whenever the user enters this page
-  // Prevents stale files / passwords from a previous session
   useEffect(() => {
     store.reset();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Re-run the capacity check whenever both files are present
   useEffect(() => {
-    if (store.coverImage && store.document) {
+    if (store.coverImage && store.documents.length > 0) {
       checkCapacity();
     }
-  }, [store.coverImage, store.document]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [store.coverImage, store.documents]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Derive the current step index for the progress indicator
-  const currentStep =
-    !store.coverImage || !store.document ? 0
-    : !store.password ? 1
-    : 2;
+  const hasFiles = store.documents.length > 0;
+  const currentStep = !store.coverImage || !hasFiles ? 0 : !store.password ? 1 : 2;
+  const canProcess = !!(store.coverImage && hasFiles && store.password);
 
-  // The Embed button is only active when all required fields are filled
-  const canProcess = !!(store.coverImage && store.document && store.password);
+  const totalDocSize = store.documents.reduce((acc, f) => acc + f.size, 0);
+
+  const handleAddFiles = (file: File | null) => {
+    if (file) store.addDocuments([file]);
+  };
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
       <div className="container max-w-2xl px-4 py-12 mx-auto">
 
-        {/* ── Back navigation ──────────────────────────────────────────────── */}
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-indigo-600 transition-colors mb-10 group"
-        >
+        <Link href="/" className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-indigo-600 transition-colors mb-10 group">
           <ChevronLeft size={16} className="group-hover:-translate-x-1 transition-transform" />
           Back to Dashboard
         </Link>
@@ -91,36 +76,22 @@ export default function EmbedPage() {
           transition={{ duration: 0.4 }}
           className="space-y-8"
         >
-          {/* ── Page header ──────────────────────────────────────────────── */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 mb-4">
-              <div className="w-10 h-10 rounded-2xl bg-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-200">
-                <Shield size={20} className="text-white" />
-              </div>
-              <div>
-                <h1 className="text-3xl font-black tracking-tight text-slate-900">
-                  Secure Embedding
-                </h1>
-                <p className="text-sm text-slate-500 font-medium">
-                  AES-256-GCM · PBKDF2 · LSB Steganography
-                </p>
-              </div>
+          {/* ── Page header ─────────────────────────────────────────── */}
+          <div className="flex items-center gap-3 mb-2">
+            <div className="w-10 h-10 rounded-2xl bg-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-200">
+              <Shield size={20} className="text-white" />
             </div>
-            <p className="text-slate-500 leading-relaxed">
-              Upload a carrier image and a secret document. StegaShare will compress, encrypt, and weave your document into the image pixels invisibly.
-            </p>
+            <div>
+              <h1 className="text-3xl font-black tracking-tight text-slate-900">Secure Embedding</h1>
+              <p className="text-sm text-slate-500 font-medium">AES-256-GCM · PBKDF2 · LSB Steganography</p>
+            </div>
           </div>
 
-          {/* ── Progress indicator ────────────────────────────────────────── */}
-          <ProgressSteps
-            steps={STEPS}
-            currentStepIndex={currentStep}
-            isProcessing={store.isProcessing}
-          />
+          <ProgressSteps steps={STEPS} currentStepIndex={currentStep} isProcessing={store.isProcessing} />
 
           <div className="grid gap-6">
 
-            {/* ── Step 1: File Selection ─────────────────────────────────── */}
+            {/* ── Step 1: Files ─────────────────────────────────────── */}
             <Card className="border-slate-200 shadow-sm bg-white">
               <CardHeader className="pb-3 border-b border-slate-50">
                 <div className="flex items-start justify-between">
@@ -135,37 +106,99 @@ export default function EmbedPage() {
                   </span>
                 </div>
                 <CardDescription className="ml-[2.75rem]">
-                  Choose the image that will carry your secret and the document to hide.
+                  Choose a carrier image, then add one or more secret files to hide.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5 pt-5">
-                {/* Cover image dropzone */}
+
+                {/* Carrier image */}
                 <FileDropzone
                   label="Carrier Image"
-                  description="PNG or JPEG recommended. Higher resolution = more capacity."
+                  description="PNG or JPEG. Higher resolution = more hiding capacity."
                   accept={{ 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.avif'] }}
                   selectedFile={store.coverImage}
                   onFileSelect={store.setCoverImage}
                 />
 
-                {/* Secret document dropzone */}
-                <FileDropzone
-                  label="Secret Document"
-                  description="Any file type (PDF, DOCX, ZIP, MP3, …)"
-                  selectedFile={store.document}
-                  onFileSelect={store.setDocument}
-                />
+                {/* Multi-file document area */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-sm font-semibold text-slate-700">
+                      Secret Files
+                      {store.documents.length > 0 && (
+                        <span className="ml-2 text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-100">
+                          {store.documents.length} file{store.documents.length > 1 ? 's' : ''} · {formatBytes(totalDocSize)}
+                        </span>
+                      )}
+                    </label>
+                    {store.documents.length > 0 && (
+                      <button
+                        onClick={store.clearDocuments}
+                        className="text-xs font-semibold text-red-500 hover:text-red-700 transition-colors"
+                      >
+                        Clear all
+                      </button>
+                    )}
+                  </div>
 
-                {/* Live capacity analysis */}
+                  {/* Existing files list */}
+                  <AnimatePresence>
+                    {store.documents.map((file, idx) => (
+                      <motion.div
+                        key={`${file.name}-${idx}`}
+                        initial={{ opacity: 0, height: 0, y: -8 }}
+                        animate={{ opacity: 1, height: 'auto', y: 0 }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="flex items-center gap-3 p-3 rounded-xl bg-indigo-50/50 border border-indigo-100 group"
+                      >
+                        <div className="w-9 h-9 rounded-xl bg-white border border-indigo-100 flex items-center justify-center shrink-0">
+                          <FileText size={16} className="text-indigo-500" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-semibold text-slate-800 truncate">{file.name}</p>
+                          <p className="text-xs text-slate-400 font-medium">{formatBytes(file.size)}</p>
+                        </div>
+                        <button
+                          onClick={() => store.removeDocument(idx)}
+                          className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 transition-all"
+                        >
+                          <X size={14} />
+                        </button>
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
+
+                  {/* Add files dropzone */}
+                  <FileDropzone
+                    label=""
+                    description={store.documents.length > 0 ? "Drop more files to add to the bundle" : "Any file type (PDF, DOCX, ZIP, MP3, …)"}
+                    selectedFile={null}
+                    onFileSelect={handleAddFiles}
+                    showLabel={false}
+                    addMode={store.documents.length > 0}
+                  />
+
+                  {store.documents.length > 1 && (
+                    <div className="flex items-center gap-2 p-2.5 rounded-xl bg-indigo-50 border border-indigo-100">
+                      <Plus size={13} className="text-indigo-500 shrink-0" />
+                      <p className="text-xs font-medium text-indigo-700">
+                        {store.documents.length} files will be bundled into a single encrypted ZIP before embedding.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Capacity bar */}
                 <CapacityBar
                   info={store.capacity}
-                  loading={!store.capacity && !!(store.coverImage && store.document)}
+                  loading={!store.capacity && !!(store.coverImage && hasFiles)}
                 />
               </CardContent>
             </Card>
 
-            {/* ── Step 2: Password (appears after files are chosen) ─────── */}
-            {store.coverImage && store.document && (
+            {/* ── Step 2: Password ──────────────────────────────────── */}
+            {store.coverImage && hasFiles && (
               <motion.div
                 initial={{ opacity: 0, y: 8, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -185,7 +218,7 @@ export default function EmbedPage() {
                       </span>
                     </div>
                     <CardDescription className="ml-[2.75rem]">
-                      Your file is encrypted with AES-256-GCM before embedding. You'll need this password to extract it.
+                      Your files will be encrypted with AES-256-GCM before embedding.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="pt-5 space-y-4">
@@ -194,12 +227,10 @@ export default function EmbedPage() {
                       onChange={store.setPassword}
                       showStrength={true}
                     />
-
-                    {/* Reminder pill */}
                     <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-100">
                       <Info size={15} className="text-amber-600 mt-0.5 shrink-0" />
                       <p className="text-xs font-medium text-amber-700 leading-relaxed">
-                        <strong>Remember this password.</strong> It is not stored anywhere. Without it, the embedded file cannot be recovered — not even by StegaShare.
+                        <strong>Remember this password.</strong> It is never stored. Without it, your files cannot be recovered.
                       </p>
                     </div>
                   </CardContent>
@@ -207,12 +238,26 @@ export default function EmbedPage() {
               </motion.div>
             )}
 
-            {/* ── Step 3: Embed action or result ───────────────────────── */}
-            {store.embedResult ? (
+            {/* ── Image noise warning for large files ───────────────── */}
+            {store.capacity && !store.capacity.fits && (
               <motion.div
-                initial={{ opacity: 0, scale: 0.97 }}
-                animate={{ opacity: 1, scale: 1 }}
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="flex items-start gap-3 p-4 rounded-2xl bg-orange-50 border border-orange-100"
               >
+                <AlertTriangle size={18} className="text-orange-500 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-bold text-orange-800">Large File Warning</p>
+                  <p className="text-xs text-orange-700 mt-0.5 leading-relaxed">
+                    Your file exceeds the 1-bit LSB capacity of this image. StegaShare will automatically use higher bit-depth embedding (up to 8 bits per channel). This means the stego-image will have visible noise — for best results, use a larger carrier image.
+                  </p>
+                </div>
+              </motion.div>
+            )}
+
+            {/* ── Action / Result ───────────────────────────────────── */}
+            {store.embedResult ? (
+              <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }}>
                 <DownloadCard data={store.embedResult} onDownload={() => {}} type="embed" />
               </motion.div>
             ) : (
@@ -234,12 +279,11 @@ export default function EmbedPage() {
                   ) : (
                     <>
                       <Sparkles size={20} />
-                      Hide Securely
+                      {store.documents.length > 1 ? `Bundle & Hide ${store.documents.length} Files` : 'Hide Securely'}
                     </>
                   )}
                 </Button>
 
-                {/* Progress bar during embedding */}
                 {store.isProcessing && (
                   <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
                     <motion.div
@@ -253,7 +297,7 @@ export default function EmbedPage() {
               </div>
             )}
 
-            {/* ── Error display ─────────────────────────────────────────── */}
+            {/* Error display */}
             {store.error && (
               <motion.div
                 initial={{ opacity: 0, y: -4 }}
@@ -270,17 +314,14 @@ export default function EmbedPage() {
               </motion.div>
             )}
 
-            {/* ── Security summary ─────────────────────────────────────── */}
+            {/* Security footer pills */}
             <div className="grid grid-cols-3 gap-3 pt-2">
               {[
                 { icon: <Lock size={14} />, label: 'AES-256-GCM' },
-                { icon: <Shield size={14} />, label: 'PBKDF2 · 200k iter' },
+                { icon: <Shield size={14} />, label: 'PBKDF2 · 200k' },
                 { icon: <CheckCircle size={14} />, label: 'Local Only' },
               ].map((item) => (
-                <div
-                  key={item.label}
-                  className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-slate-50 border border-slate-100"
-                >
+                <div key={item.label} className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-slate-50 border border-slate-100">
                   <div className="text-indigo-500">{item.icon}</div>
                   <span className="text-[10px] font-bold text-slate-500 text-center leading-tight">{item.label}</span>
                 </div>
